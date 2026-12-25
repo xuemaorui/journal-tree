@@ -252,7 +252,7 @@ SOFTWARE.
   }
   #gallery-modal.hidden{display:none;}
   .modal-card{
-    width:min(760px,94vw);max-height:82vh;
+    width:min(760px,94vw);max-height:90vh;overflow-y:auto;
     background:rgba(14,16,28,.92);
     border:1px solid rgba(249,199,217,.26);
     border-radius:18px;padding:18px 20px;
@@ -263,9 +263,9 @@ SOFTWARE.
     display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
   }
   .modal-title{font-size:15px;font-weight:600;color:#ffe6f2;letter-spacing:.08em;}
-  .modal-sub{font-size:11px;color:rgba(214,231,255,.55);}
+  .modal-sub{font-size:13px;line-height:1.5;color:#c9ccde;}
   .photo-grid{
-    flex:1;min-height:180px;max-height:52vh;overflow-y:auto;
+    flex:1;min-height:96px;max-height:52vh;overflow-y:auto;
     display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px;
     padding:12px;border-radius:12px;
     background:rgba(4,5,12,.55);border:1px solid rgba(255,255,255,.07);
@@ -284,9 +284,9 @@ SOFTWARE.
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   }
   .p-card .p-del{
-    position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;
+    position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:50%;
     border:1px solid rgba(255,255,255,.6);background:rgba(160,24,52,.88);
-    color:#fff;font-size:11px;line-height:18px;text-align:center;cursor:pointer;
+    color:#fff;font-size:21px;line-height:26px;text-align:center;cursor:pointer;
   }
   .modal-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;}
   .btn-danger{border-color:rgba(255,110,130,.45);color:#ffb3c1;}
@@ -361,7 +361,10 @@ SOFTWARE.
     .brand svg{width:24px}
     .tools{padding:2px 4px}
     .tools .btn{padding:9px}
-    .tools .btn:not(#btnPersonal) span{display:none}
+    .tools .btn:not(#btnPersonal):not(#btnGallery) span{display:none}
+    .tools #btnGallery span{display:inline}
+    .tools #btnGallery{gap:3px;padding-inline:5px}
+    .tools #btnGallery svg{display:none}
     .divider{margin:0 3px}
     .player,.lighting{height:46px;padding:4px 6px;gap:2px}
     #btnMusic{width:34px;height:34px}
@@ -398,8 +401,9 @@ SOFTWARE.
   @media (max-height:600px) and (max-width:530px){.bottom-bar{bottom:70px}}
   /* 拆礼物 */
   body.wrapped :is(.brand,.tools){opacity:1;visibility:visible}
-  body.wrapped .tools > :not(#btnPersonal){display:none}
+  body.wrapped .tools > :not(#btnPersonal):not(#btnGallery){display:none}
   body.wrapped #btnPersonal span{display:inline}
+  body.wrapped #btnGallery span{display:inline}
   #btnPersonal{color:var(--gold)}
   #giftStage{position:fixed;inset:0;pointer-events:none;z-index:6;display:none;}
   .wrapped #giftStage{display:block}
@@ -621,7 +625,7 @@ SOFTWARE.
     <div class="modal-head">
       <div>
         <div class="modal-title">相框照片库</div>
-        <div class="modal-sub">支持直接打开本地文件夹、批量添加图片，或将图片拖入页面</div>
+        <div class="modal-sub">点 × 删除，点图片放大。相册修改仅在本机生效，专属链接使用默认封面。</div>
       </div>
       <button class="btn" id="btnCloseModal" type="button">✕ 关闭</button>
     </div>
@@ -635,7 +639,7 @@ SOFTWARE.
         + 添加单张/多张
         <input type="file" id="fileInput" multiple accept="image/*" />
       </label>
-      <button class="btn" id="btnRestoreDefault" type="button">恢复默认卡片</button>
+      <button class="btn" id="btnRestoreDefault" type="button">恢复期刊封面</button>
       <button class="btn btn-danger" id="btnClearPhotos" type="button">清空全部</button>
     </div>
   </div>
@@ -2898,9 +2902,8 @@ SOFTWARE.
   }
 
   /* =====================================================================
-     多相框系统 (至少预留 6 个相框：不足用默认相框补齐，超过 6 张自动扩增并循环相框样式)
+     期刊封面与本地相册
      ===================================================================== */
-  const MIN_RESERVED_FRAMES = 17;
   const FRAME_STYLES = [
     { bg: 'rgba(28,16,32,0.88)', border: 'rgba(247,195,215,0.72)', glow: '255,204,226' }, // 玫瑰金
     { bg: 'rgba(28,22,16,0.88)', border: 'rgba(245,215,153,0.76)', glow: '255,226,178' }, // 香槟金
@@ -2909,7 +2912,7 @@ SOFTWARE.
     { bg: 'rgba(32,14,22,0.88)', border: 'rgba(255,158,186,0.72)', glow: '255,176,204' }, // 绯红绒
     { bg: 'rgba(24,22,30,0.88)', border: 'rgba(255,246,238,0.72)', glow: '255,244,236' }  // 星光白
   ];
-  const photos = []; // { id, name, canvas, dataUrl, aspect, x,y,z, sx,sy,sz, px,py,ps,pd,near, aimBoost, box, isDefault }
+  const photos = []; // { id, name, canvas, dataUrl, aspect, x,y,z, sx,sy,sz, px,py,ps,pd,near, aimBoost, box }
   const DB_NAME = 'StarlightTreeGallery_v1';
   let db = null;
 
@@ -3012,12 +3015,13 @@ SOFTWARE.
     return { canvas: c, aspect: w / h };
   }
 
-  function addPhotoFromSource(src, name, id, persist) {
+  function readPhoto(src, name, id, persist = false) {
     return new Promise(resolve => {
       const img = new Image();
-      img.crossOrigin = 'anonymous';
       img.onload = () => {
-        const baked = bakeImageToCanvas(img, 960);
+        const baked = id?.startsWith('cover_')
+          ? { canvas: img, aspect: img.naturalWidth / img.naturalHeight }
+          : bakeImageToCanvas(img, 960);
         const pid = id || ('p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
         let dataUrl = null;
         if (persist) {
@@ -3027,9 +3031,9 @@ SOFTWARE.
           // 临时地址会在导入后释放，批量照片的缩略图直接从画布生成。
           dataUrl = src;
         }
-        photos.push({
+        resolve({
           id: pid,
-          name: (name || '照片').replace(/\.[^.]+$/, ''),
+          name: id?.startsWith('cover_') ? name : (name || '照片').replace(/\.[^.]+$/, ''),
           canvas: baked.canvas,
           dataUrl: dataUrl,
           aspect: baked.aspect,
@@ -3039,170 +3043,67 @@ SOFTWARE.
           aimBoost: 0,
           box: { x: 0, y: 0, w: 0, h: 0 }
         });
-        layoutPhotos();
-        resolve(true);
       };
-      img.onerror = () => resolve(false);
+      img.onerror = () => resolve(null);
       img.src = src;
     });
   }
 
-  /* 默认预留相框卡片模板（用户照片不足 6 张时自动补足剩余槽位） */
-  const DEFAULT_CARDS_META = [
-    {
-        "title": "Journal of Clinical Investigation",
-        "short": "JCI"
-    },
-    {
-        "title": "Advanced Functional Materials",
-        "short": "AFM"
-    },
-    {
-        "title": "Theranostics",
-        "short": "THNO"
-    },
-    {
-        "title": "IEEE Transactions on Medical Imaging",
-        "short": "IEEE TMI"
-    },
-    {
-        "title": "Hepatology",
-        "short": "HEPATOLOGY"
-    },
-    {
-        "title": "IEEE Transactions on Image Processing",
-        "short": "IEEE TIP"
-    },
-    {
-        "title": "Arteriosclerosis, Thrombosis, and Vascular Biology",
-        "short": "ATVB"
-    },
-    {
-        "title": "Cancer Letters",
-        "short": "CANCER LETTERS"
-    },
-    {
-        "title": "Molecular Cancer",
-        "short": "MOLECULAR CANCER"
-    },
-    {
-        "title": "Nature Communications",
-        "short": "NATURE COMMUNICATIONS"
-    },
-    {
-        "title": "Cancer Research",
-        "short": "CANCER RESEARCH"
-    },
-    {
-        "title": "Advanced Science",
-        "short": "ADVANCED SCIENCE"
-    },
-    {
-        "title": "Science Advances",
-        "short": "SCIENCE ADVANCES"
-    },
-    {
-        "title": "Information Fusion",
-        "short": "INFORMATION FUSION"
-    },
-    {
-        "title": "npj Digital Medicine",
-        "short": "NPJ DIGITAL MEDICINE"
-    },
-    {
-        "title": "npj Parkinson’s Disease",
-        "short": "NPJ PARKINSON’S DISEASE"
-    },
-    {
-        "title": "npj Precision Oncology",
-        "short": "NPJ PRECISION ONCOLOGY"
-    }
-].map((item, i) => ({
-    ...item,
-    c1: ['#172c4a', '#3b1531', '#123c3b', '#2d1c48'][i % 4],
-    c2: ['#315e83', '#873e5b', '#39746b', '#66477a'][i % 4],
-    acc: '#f6dca6'
-  }));
+  const journalTitles = [
+    "Journal of Clinical Investigation",
+    "Advanced Functional Materials",
+    "Theranostics",
+    "IEEE Transactions on Medical Imaging",
+    "Hepatology",
+    "IEEE Transactions on Image Processing",
+    "Arteriosclerosis, Thrombosis, and Vascular Biology",
+    "Cancer Letters",
+    "Molecular Cancer",
+    "Nature Communications",
+    "Cancer Research",
+    "Advanced Science",
+    "Science Advances",
+    "Information Fusion",
+    "npj Digital Medicine",
+    "npj Parkinson’s Disease",
+    "npj Precision Oncology"
+];
+  const embeddedCovers = document.getElementById('embeddedCovers');
+  const coverSources = embeddedCovers ? JSON.parse(embeddedCovers.textContent) : null;
+  const hiddenCoversKey = 'journal-tree:hidden-covers:' + location.pathname;
+  let hiddenCovers = new Set();
+  let galleryBusy = false;
 
-  function buildDefaultCard(i) {
-    const cd = DEFAULT_CARDS_META[i % DEFAULT_CARDS_META.length];
-    const c = document.createElement('canvas');
-    c.width = 480; c.height = 600;
-    const g = c.getContext('2d');
-    const lg = g.createLinearGradient(0, 0, 480, 600);
-    lg.addColorStop(0, cd.c1); lg.addColorStop(1, cd.c2);
-    g.fillStyle = lg; g.fillRect(0, 0, 480, 600);
-
-    for (let s = 0; s < 48; s++) {
-      g.fillStyle = 'rgba(255,245,252,' + rand(0.15, 0.75).toFixed(2) + ')';
-      g.beginPath(); g.arc(rand(24, 456), rand(24, 576), rand(0.8, 2.8), 0, TAU); g.fill();
-    }
-    const rg = g.createRadialGradient(240, 260, 0, 240, 260, 190);
-    rg.addColorStop(0, 'rgba(255,230,245,0.22)'); rg.addColorStop(1, 'rgba(255,230,245,0)');
-    g.fillStyle = rg; g.fillRect(0, 0, 480, 600);
-
-    g.strokeStyle = 'rgba(255,224,238,0.42)';
-    g.lineWidth = 2;
-    g.strokeRect(24, 24, 432, 552);
-
-    g.textAlign = 'center';
-    g.fillStyle = cd.acc;
-    g.font = '22px Georgia,serif';
-    g.fillText('✦   JOURNAL COLLECTION   ✦', 240, 110);
-    g.strokeStyle = 'rgba(246,220,166,.65)';
-    g.beginPath(); g.moveTo(100, 145); g.lineTo(380, 145); g.stroke();
-    g.font = 'bold 36px Georgia,serif';
-    g.fillStyle = '#fff9ed';
-    const words = cd.title.split(' ');
-    const lines = [];
-    let line = '';
-    for (const word of words) {
-      const next = line ? line + ' ' + word : word;
-      if (line && g.measureText(next).width > 385) { lines.push(line); line = word; }
-      else line = next;
-    }
-    if (line) lines.push(line);
-    const lineHeight = 51;
-    const firstY = 310 - (lines.length - 1) * lineHeight / 2;
-    lines.forEach((text, n) => g.fillText(text, 240, firstY + n * lineHeight, 390));
-    g.fillStyle = cd.acc;
-    g.font = 'italic 24px Georgia,"Microsoft YaHei",serif';
-    g.fillText('To  ' + document.body.dataset.recipient, 240, 514, 370);
-
-
-    return {
-      id: 'default_' + i,
-      name: cd.title,
-      canvas: c,
-      dataUrl: c.toDataURL('image/jpeg', 0.85),
-      aspect: 480 / 600,
-      x: 0, y: 1, z: 0, sx: 0, sy: 1, sz: 0,
-      px: 0, py: 0, ps: 1, pd: 1, near: 1,
-      ph: i * 1.1,
-      aimBoost: 0,
-      box: { x: 0, y: 0, w: 0, h: 0 },
-      isDefault: true, journalIndex: i
-    };
+  function saveHiddenCovers() {
+    if (document.body.hasAttribute('data-card')) return;
+    try { localStorage.setItem(hiddenCoversKey, JSON.stringify([...hiddenCovers])); } catch (e) {}
   }
 
-  /* 保证至少保留 6 个相框：用户照片不足 6 张时用默认相框补足；超过 6 张则全部显示用户照片 */
-  function ensureMinReservedFrames() {
-    const userPhotos = photos.filter(p => !p.isDefault);
-    photos.length = 0;
-    for (const up of userPhotos) photos.push(up);
-    for (let i = 0; i < DEFAULT_CARDS_META.length; i++) {
-      photos.push(buildDefaultCard(i));
+  async function loadCovers() {
+    const covers = await Promise.all(journalTitles.map((title, index) => {
+      const number = String(index + 1).padStart(2, '0');
+      const id = 'cover_' + number;
+      if (hiddenCovers.has(id)) return null;
+      const src = coverSources ? coverSources[index] : './covers/' + number + '.png';
+      return readPhoto(src, title, id);
+    }));
+    const visible = covers.filter(Boolean);
+    if (visible.length + hiddenCovers.size < journalTitles.length) {
+      showToast('部分封面未加载，请刷新页面重试');
     }
+    return visible;
+  }
+
+  function refreshGallery() {
+    STATE.aimedIdx = -1;
+    if (STATE.mode === 'FOCUS') setMode('SCATTER');
     layoutPhotos();
+    if (!galleryModal.classList.contains('hidden')) renderGalleryModal();
+    updateStatusUI();
   }
 
-  function createDefaultCards() {
-    photos.length = 0;
-    ensureMinReservedFrames();
-  }
-
-  /* 从本地文件列表批量导入（支持文件夹与多选，超过 6 张自动扩增相框） */
-  async function importImageFiles(fileList, replaceDefaults) {
+  async function importImageFiles(fileList) {
+    if (galleryBusy) { showToast('相册加载中，请稍后再添加'); return; }
     const files = Array.from(fileList || []).filter(f => {
       if (f.type && f.type.startsWith('image/')) return true;
       return /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f.name || '');
@@ -3213,34 +3114,29 @@ SOFTWARE.
     }
     files.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh-CN', { numeric: true }));
 
-    /* 先移除旧的默认占位卡，仅保留已有用户照片（或文件夹整批导入时叠加/补齐） */
-    if (replaceDefaults) {
-      for (let i = photos.length - 1; i >= 0; i--) {
-        if (photos[i].isDefault) photos.splice(i, 1);
-      }
-    }
-
-    const MAX_IMPORT = 120;
-    const slice = files.slice(0, MAX_IMPORT);
+    const slice = files.slice(0, 120);
+    galleryBusy = true;
     showToast('正在加载 ' + slice.length + ' 张照片…');
-
-    const shouldPersist = slice.length <= 36;
-    let loaded = 0;
-    for (const f of slice) {
-      const url = URL.createObjectURL(f);
-      const ok = await addPhotoFromSource(url, f.name, null, shouldPersist);
-      URL.revokeObjectURL(url);
-      if (ok) loaded++;
+    const imported = [];
+    try {
+      for (const file of slice) {
+        const url = URL.createObjectURL(file);
+        try {
+          const photo = await readPhoto(url, file.name, null, slice.length <= 36);
+          if (photo) imported.push(photo);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+      photos.push(...imported);
+      refreshGallery();
+      showToast('已添加 ' + imported.length + ' 张图片');
+    } finally {
+      galleryBusy = false;
     }
-
-    ensureMinReservedFrames();
-    const userCount = photos.filter(p => !p.isDefault).length;
-    showToast('已导入 ' + loaded + ' 张照片，保留 17 张期刊卡片');
-    renderGalleryModal();
-    updateStatusUI();
   }
 
-  /* 尝试从本地服务 /api/photos 自动读取 photos/ 文件夹（不足 6 张自动用默认相框补足，超过则全量展示） */
+  /* 本地服务的 photos 文件夹 */
   async function tryLoadLocalFolderAPI() {
     try {
       const res = await fetch('/api/photos', { cache: 'no-store' });
@@ -3249,12 +3145,10 @@ SOFTWARE.
       if (!Array.isArray(list) || !list.length) return false;
       photos.length = 0;
       for (const item of list.slice(0, 120)) {
-        await addPhotoFromSource(item.url, item.name, 'local_' + item.name, false);
+        const photo = await readPhoto(item.url, item.name, 'local_' + item.name);
+        if (photo) photos.push(photo);
       }
-      const userCount = photos.length;
-      ensureMinReservedFrames();
-      showToast('已读取 photos 文件夹 ' + userCount + ' 张，保留 17 张期刊卡片');
-      return true;
+      return photos.length > 0;
     } catch (e) {
       return false;
     }
@@ -3308,36 +3202,6 @@ SOFTWARE.
     }
   }
 
-  /* 默认贺卡在树上以玻璃挂球呈现，散开后展开。用户相片始终原色显示。 */
-  function drawCardOrnament(p, i, r, opacity) {
-    const c = DEFAULT_CARDS_META[p.journalIndex % DEFAULT_CARDS_META.length];
-    ctx.save();
-    ctx.translate(p.px,p.py);
-    ctx.globalAlpha = opacity;
-    ctx.strokeStyle = '#ffe2a7';
-    ctx.lineWidth = Math.max(.75,r*.055);
-    ctx.beginPath(); ctx.moveTo(0,-1.65*r); ctx.lineTo(0,-r); ctx.stroke();
-    ctx.fillStyle = '#f2c279';
-    ctx.fillRect(-r*.21,-r*1.19,r*.42,r*.26);
-    const glass = ctx.createRadialGradient(-.32*r,-.46*r,.02*r,0,0,r);
-    glass.addColorStop(0, c.acc); glass.addColorStop(.27, c.c2);
-    glass.addColorStop(.72, c.c1); glass.addColorStop(1,c.c2);
-    ctx.beginPath(); ctx.arc(0,0,r,0,TAU);
-    ctx.fillStyle = glass; ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fffff4';
-    ctx.beginPath(); ctx.ellipse(-r*.45,-r*.59,r*.21,r*.075,-.57,0,TAU); ctx.fill();
-    ctx.strokeStyle = c.acc;
-    ctx.beginPath(); ctx.arc(0,0,r*.83,.45,1.93); ctx.stroke();
-    ctx.fillStyle = '#fffaf0';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const label = p.name.length > 20 ? c.short : p.name;
-    const parts = label.split(' ');
-    ctx.font = 'bold ' + Math.max(4, r * (parts.length > 2 ? .23 : .30)) + 'px Georgia,serif';
-    const rows = parts.length > 2 ? [parts.slice(0, Math.ceil(parts.length / 2)).join(' '), parts.slice(Math.ceil(parts.length / 2)).join(' ')] : [label];
-    rows.forEach((row, n) => ctx.fillText(row, 0, (n - (rows.length - 1) / 2) * r * .32, r * 1.65));
-    ctx.restore();
-  }
-
   function drawPhotoLayer(front) {
     if (!sortedPhotoOrder.length) return;
     const sk = easeInOut(STATE.scatterK);
@@ -3351,8 +3215,7 @@ SOFTWARE.
       if (STATE.mode === 'FOCUS' && i === STATE.focusedIdx && fk > 0.02) continue;
 
       const isAimed = (STATE.mode === 'SCATTER' && i === STATE.aimedIdx);
-      const spread = p.isDefault ? .198 : .235;
-      const worldSize = (.19 + sk * (spread-.19)) * (1 + p.aimBoost*.14);
+      const worldSize = (.19 + sk * .045) * (1 + p.aimBoost*.14);
 
       let fw, fh;
       if (p.aspect >= 1) { fw = worldSize * p.ps; fh = fw / p.aspect; }
@@ -3369,14 +3232,7 @@ SOFTWARE.
       if (bx + bw < -40 || bx > W + 40 || by + bh < -40 || by > H + 40) continue;
 
       const depthAlpha = clamp((dist + 2.4 - p.pd) / 2.6, .32+.23*sk, 1);
-      let alpha = introVis * depthAlpha * (1 - fk * 0.72);
-      if (p.isDefault && sk < .5) {
-        const r = Math.max(8,fh*.35);
-        p.box.x = p.px-r; p.box.y = p.py-r;
-        p.box.w = p.box.h = r*2;
-        drawCardOrnament(p,i,r,alpha*(1-sk*2));
-        alpha *= sk*2;
-      }
+      const alpha = introVis * depthAlpha * (1 - fk * 0.72);
       if (alpha < 0.02) continue;
 
       ctx.save();
@@ -3392,7 +3248,7 @@ SOFTWARE.
         ctx.restore();
       }
 
-      if (!p.isDefault && sk < .1) {
+      if (sk < .1) {
         ctx.strokeStyle='#ffe4bb';
         ctx.lineWidth=1.1;
         ctx.beginPath(); ctx.moveTo(p.px,by); ctx.lineTo(p.px,by-bh*.18); ctx.stroke();
@@ -3491,7 +3347,7 @@ SOFTWARE.
     ctx.restore();
   }
 
-  /* 礼盒与署名。首次绘制前保存静态页面，导出时只把收礼人写入这个副本。 */
+  /* 礼盒与署名 */
 
   const gift = { active:true, opening:false, t:0 };
   const nameDialog = document.getElementById('personalize');
@@ -3538,7 +3394,6 @@ SOFTWARE.
     document.body.dataset.recipient = name;
     document.title = name + ' · 星光圣诞树';
     document.getElementById('recipientWish').textContent = '愿' + name + '岁岁平安';
-    if (photos.some(p => p.isDefault)) ensureMinReservedFrames();
     if (e.submitter.id === 'shareGift') {
       const url = new URL(location.href);
       url.search = '';
@@ -4045,7 +3900,7 @@ SOFTWARE.
   window.addEventListener('drop', e => {
     e.preventDefault(); dragDepth = 0; dropOverlay.classList.remove('show');
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-      importImageFiles(e.dataTransfer.files, true);
+      importImageFiles(e.dataTransfer.files);
     }
   });
 
@@ -4347,15 +4202,15 @@ SOFTWARE.
   });
 
   document.getElementById('folderInput').addEventListener('change', e => {
-    importImageFiles(e.target.files, true);
+    importImageFiles(e.target.files);
     e.target.value = '';
   });
   document.getElementById('modalFolderInput').addEventListener('change', e => {
-    importImageFiles(e.target.files, true);
+    importImageFiles(e.target.files);
     e.target.value = '';
   });
   document.getElementById('fileInput').addEventListener('change', e => {
-    importImageFiles(e.target.files, true);
+    importImageFiles(e.target.files);
     e.target.value = '';
   });
 
@@ -4365,7 +4220,7 @@ SOFTWARE.
   function renderGalleryModal() {
     photoGrid.innerHTML = '';
     if (!photos.length) {
-      photoGrid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:rgba(255,226,240,.5);padding:40px 0;">暂无照片，点击下方「读取本地文件夹」导入</div>';
+      photoGrid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:rgba(255,226,240,.5);padding:40px 0;">相册为空，点击「添加单张/多张」选择图片</div>';
       return;
     }
     photos.forEach((p, idx) => {
@@ -4376,20 +4231,31 @@ SOFTWARE.
       const nm = document.createElement('div');
       nm.className = 'p-name';
       nm.textContent = p.name;
-      const del = document.createElement('div');
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.setAttribute('aria-label', '删除 ' + p.name);
       del.className = 'p-del';
       del.textContent = '×';
       del.onclick = ev => {
         ev.stopPropagation();
-        dbDeletePhoto(p.id);
+        if (galleryBusy) return;
+        if (p.id.startsWith('cover_')) {
+          hiddenCovers.add(p.id);
+          saveHiddenCovers();
+        } else {
+          dbDeletePhoto(p.id);
+        }
         photos.splice(idx, 1);
-        ensureMinReservedFrames();
-        if (STATE.focusedIdx >= photos.length) STATE.focusedIdx = photos.length - 1;
-        renderGalleryModal();
-        updateStatusUI();
+        refreshGallery();
       };
       card.onclick = () => {
         closeGalleryModal();
+        if (gift.active) {
+          gift.active = false;
+          document.body.classList.remove('wrapped', 'opening');
+          camAnim = 1;
+          finishIntro();
+        }
         setMode('FOCUS', idx);
       };
       card.appendChild(img); card.appendChild(nm); card.appendChild(del);
@@ -4404,12 +4270,26 @@ SOFTWARE.
   document.getElementById('btnCloseModal').addEventListener('click', closeGalleryModal);
   galleryModal.addEventListener('click', e => { if (e.target === galleryModal) closeGalleryModal(); });
   document.getElementById('btnClearPhotos').addEventListener('click', () => {
-    dbClearPhotos(); photos.length = 0; STATE.focusedIdx = -1; STATE.aimedIdx = -1;
-    layoutPhotos(); renderGalleryModal(); updateStatusUI();
+    if (galleryBusy) return;
+    dbClearPhotos();
+    hiddenCovers = new Set(journalTitles.map((_, i) => 'cover_' + String(i + 1).padStart(2, '0')));
+    saveHiddenCovers();
+    photos.length = 0;
+    refreshGallery();
   });
-  document.getElementById('btnRestoreDefault').addEventListener('click', () => {
-    dbClearPhotos(); createDefaultCards(); renderGalleryModal(); updateStatusUI();
-    showToast('已恢复默认圣诞卡片');
+  document.getElementById('btnRestoreDefault').addEventListener('click', async () => {
+    if (galleryBusy) return;
+    galleryBusy = true;
+    try {
+      hiddenCovers.clear();
+      const covers = await loadCovers();
+      const personal = photos.filter(p => !p.id.startsWith('cover_'));
+      photos.splice(0, photos.length, ...covers, ...personal);
+      saveHiddenCovers();
+      refreshGallery();
+    } finally {
+      galleryBusy = false;
+    }
   });
 
   /* 本地音频 */
@@ -4488,18 +4368,25 @@ SOFTWARE.
   });
 
   async function loadGallery() {
-    // 独立贺卡不读取本机目录或同一浏览器里保存过的私人相册。
-    if (document.body.hasAttribute('data-card')) {
-      createDefaultCards();
-      return;
+    galleryBusy = true;
+    document.getElementById('btnGallery').disabled = true;
+    try {
+      if (!document.body.hasAttribute('data-card')) {
+        try { hiddenCovers = new Set(JSON.parse(localStorage.getItem(hiddenCoversKey) || '[]')); } catch (e) {}
+        const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
+        if (local && await tryLoadLocalFolderAPI()) { refreshGallery(); return; }
+        await initDB();
+        for (const item of await dbGetAllPhotos()) {
+          const photo = await readPhoto(item.data, item.name, item.id);
+          if (photo) photos.push(photo);
+        }
+      }
+      photos.unshift(...await loadCovers());
+      refreshGallery();
+    } finally {
+      document.getElementById('btnGallery').disabled = false;
+      galleryBusy = false;
     }
-    const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
-    if (local && await tryLoadLocalFolderAPI()) return;
-    await initDB();
-    for (const item of await dbGetAllPhotos()) {
-      await addPhotoFromSource(item.data, item.name, item.id, false);
-    }
-    ensureMinReservedFrames();
   }
 
   async function boot() {
