@@ -554,14 +554,14 @@ SOFTWARE.
 
   <div class="player glass" role="group" aria-label="音乐">
     <audio id="localMusic" loop></audio>
-    <button id="btnMusic" aria-pressed="false" type="button" title="播放音乐" aria-label="播放音乐">
+    <button id="btnMusic" aria-pressed="false" type="button" disabled title="播放音乐" aria-label="播放音乐">
       <svg class="play" viewBox="0 0 24 24"><path d="M6 3 21 12 6 21Z"/></svg>
       <svg class="pause" viewBox="0 0 24 24"><path d="M5 4h4v16H5zm10 0h4v16h-4z"/></svg>
     </button>
     <div class="track">
-      <span id="trackTitle" aria-live="polite">Jingle Bells</span>
-      <span id="trackType">默认八音盒</span>
-      <button id="btnDefault" type="button" hidden>恢复默认</button>
+      <span id="trackTitle" aria-live="polite">本地音乐</span>
+      <span id="trackType">尚未选择</span>
+      <button id="btnDefault" type="button" hidden>移除</button>
     </div>
     <i class="divider"></i>
     <label class="btn upload" title="选择本地音乐，仅在当前页面播放">
@@ -4412,69 +4412,13 @@ SOFTWARE.
     showToast('已恢复默认圣诞卡片');
   });
 
-  /* =====================================================================
-     音乐 · Jingle Bells 八音盒与本地音频
-     ===================================================================== */
-  let audioCtx, master, loopTimer, lastScheduled;
+  /* 本地音频 */
   let musicOn = false;
   const btnMusic = document.getElementById('btnMusic');
   const musicInput = document.getElementById('musicInput');
-  const btnDefault = document.getElementById('btnDefault');
   const localMusic = document.getElementById('localMusic');
+  const btnDefault = document.getElementById('btnDefault');
   const trackTitle = document.getElementById('trackTitle');
-  const BEAT = 0.40;
-  const MELODY = [
-    [64,1],[64,1],[64,1],[0,1],[64,1],[64,1],[64,1],[0,1],
-    [64,1],[67,1],[60,1],[62,1],[64,2.4],[0,0.6],
-    [65,1],[65,1],[65,1],[65,1],[65,1],[64,1],[64,1],[64,0.5],[64,0.5],
-    [64,1],[62,1],[62,1],[64,1],[62,2],[67,2],
-    [64,1],[64,1],[64,1],[0,1],[64,1],[64,1],[64,1],[0,1],
-    [64,1],[67,1],[60,1],[62,1],[64,2.4],[0,0.6],
-    [65,1],[65,1],[65,1],[65,1],[65,1],[64,1],[64,1],[64,0.5],[64,0.5],
-    [67,1],[67,1],[65,1],[62,1],[60,3]
-  ];
-  const midiToFreq = m => 440 * Math.pow(2, (m - 69) / 12);
-  function bell(freq, at, dur, gain) {
-    const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator();
-    const g = audioCtx.createGain(), g2 = audioCtx.createGain();
-    o1.type = 'triangle'; o1.frequency.value = freq;
-    o2.type = 'sine'; o2.frequency.value = freq * 2.002;
-    g2.gain.value = 0.16;
-    o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(master);
-    g.gain.setValueAtTime(0.0001, at);
-    g.gain.linearRampToValueAtTime(gain, at + 0.014);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + dur * 2.0);
-    o1.start(at); o2.start(at); o1.stop(at + dur * 2.1); o2.stop(at + dur * 2.1);
-  }
-  function scheduleLoop(startAt) {
-    let t = startAt;
-    for (const [midi, beats] of MELODY) {
-      const dur = beats * BEAT;
-      if (midi > 0) {
-        bell(midiToFreq(midi), t, dur * 0.92, 0.14);
-        bell(midiToFreq(midi - 12), t, dur * 0.9, 0.04);
-      }
-      t += dur;
-    }
-    return t - startAt;
-  }
-  function playMusicBox() {
-    if (!audioCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      audioCtx = new AC();
-      master = audioCtx.createGain();
-      master.gain.value = 0.85;
-      master.connect(audioCtx.destination);
-      const start = audioCtx.currentTime + 0.1;
-      lastScheduled = start + scheduleLoop(start);
-    }
-    audioCtx.resume();
-    loopTimer = setInterval(() => {
-      if (audioCtx.currentTime > lastScheduled - 1.2) {
-        lastScheduled += scheduleLoop(lastScheduled);
-      }
-    }, 600);
-  }
 
   function setPlaying(on) {
     musicOn = on;
@@ -4483,8 +4427,6 @@ SOFTWARE.
     btnMusic.setAttribute('aria-label', btnMusic.title);
     if (!on) {
       localMusic.pause();
-      clearInterval(loopTimer);
-      if (audioCtx) audioCtx.suspend();
     } else if (localMusic.src) {
       localMusic.play().catch(error => {
         // 切歌或暂停也会中断尚未完成的 play()。
@@ -4492,13 +4434,10 @@ SOFTWARE.
         setPlaying(false);
         showToast('这首音乐无法播放，请换一个浏览器支持的音频文件');
       });
-    } else {
-      playMusicBox();
     }
   }
 
   function selectTrack(file) {
-    const play = !!file || musicOn;
     setPlaying(false);
     if (localMusic.src) {
       URL.revokeObjectURL(localMusic.src);
@@ -4506,11 +4445,12 @@ SOFTWARE.
       localMusic.load();
     }
     if (file) localMusic.src = URL.createObjectURL(file);
-    trackTitle.textContent = file ? file.name.replace(/\.[^.]+$/, '') : 'Jingle Bells';
-    trackTitle.title = file ? file.name : 'Jingle Bells · 八音盒';
+    trackTitle.textContent = file ? file.name.replace(/\.[^.]+$/, '') : '本地音乐';
+    trackTitle.title = file ? file.name : '尚未选择音乐';
     document.getElementById('trackType').hidden = !!file;
     btnDefault.hidden = !file;
-    if (play) setPlaying(true);
+    btnMusic.disabled = !file;
+    if (file) setPlaying(true);
   }
 
   btnMusic.addEventListener('click', () => setPlaying(!musicOn));
