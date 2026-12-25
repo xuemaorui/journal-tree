@@ -277,7 +277,8 @@ SOFTWARE.
     background:#0c0b16;
   }
   .p-card:hover{transform:scale(1.04);border-color:#fff;}
-  .p-card img{width:100%;height:100%;object-fit:cover;display:block;}
+  .p-card img,.p-card canvas{width:100%;height:100%;object-fit:cover;display:block;}
+  .p-card canvas{object-fit:contain;}
   .p-card .p-name{
     position:absolute;left:0;right:0;bottom:0;padding:2px 5px;
     font-size:9px;color:#fff;background:rgba(0,0,0,.62);
@@ -3037,12 +3038,61 @@ SOFTWARE.
     return { canvas: c, aspect: w / h };
   }
 
+  // 期刊封面的题词位于原图的同一位置，按 720 × 900 的设计尺寸绘制。
+  function drawDedication(source) {
+    const recipient = document.body.dataset.recipient;
+    const canvas = document.createElement('canvas');
+    canvas.width = source.naturalWidth;
+    canvas.height = source.naturalHeight;
+    const g = canvas.getContext('2d');
+    g.drawImage(source, 0, 0);
+    g.scale(canvas.width / 720, canvas.height / 900);
+
+    // 只覆盖旧称呼和两侧星星，渐变边缘与封面底色自然衔接。
+    const background = g.createLinearGradient(0, 675, 0, 803);
+    background.addColorStop(0, 'rgba(8,16,31,0)');
+    background.addColorStop(.34, '#08101f');
+    background.addColorStop(.8, '#08101f');
+    background.addColorStop(1, 'rgba(8,16,31,0)');
+    g.fillStyle = background;
+    g.fillRect(20, 675, 680, 128);
+
+    const label = '致 ' + recipient;
+    const family = '"Noto Serif CJK SC","Songti SC","STSong","SimSun","Microsoft YaHei","PingFang SC",serif';
+    g.font = 'bold 46px ' + family;
+    const size = Math.min(46, Math.floor(535 * 46 / g.measureText(label).width));
+    g.font = 'bold ' + size + 'px ' + family;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#f9dea5';
+    g.fillText(label, 360, 749, 535);
+    const offset = Math.max(176, g.measureText(label).width / 2 + 42);
+    for (const x of [360 - offset, 360 + offset]) {
+      g.beginPath();
+      g.moveTo(x, 732);
+      g.quadraticCurveTo(x + 2, 746, x + 17, 748);
+      g.quadraticCurveTo(x + 2, 750, x, 764);
+      g.quadraticCurveTo(x - 2, 750, x - 17, 748);
+      g.quadraticCurveTo(x - 2, 746, x, 732);
+      g.fill();
+    }
+    return canvas;
+  }
+
+  function updateCoverNames() {
+    for (const photo of photos) {
+      if (photo.coverSource) photo.canvas = drawDedication(photo.coverSource);
+    }
+    if (!galleryModal.classList.contains('hidden')) renderGalleryModal();
+  }
+
   function readPhoto(src, name, id, persist = false) {
     return new Promise(resolve => {
       const img = new Image();
       img.onload = () => {
-        const baked = id?.startsWith('cover_')
-          ? { canvas: img, aspect: img.naturalWidth / img.naturalHeight }
+        const coverSource = id?.startsWith('cover_') ? img : null;
+        const baked = coverSource
+          ? { canvas: drawDedication(img), aspect: img.naturalWidth / img.naturalHeight }
           : bakeImageToCanvas(img, 960);
         const pid = id || ('p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
         let dataUrl = null;
@@ -3055,7 +3105,8 @@ SOFTWARE.
         }
         resolve({
           id: pid,
-          name: id?.startsWith('cover_') ? name : (name || '照片').replace(/\.[^.]+$/, ''),
+          name: coverSource ? name : (name || '照片').replace(/\.[^.]+$/, ''),
+          coverSource,
           canvas: baked.canvas,
           dataUrl: dataUrl,
           aspect: baked.aspect,
@@ -3123,7 +3174,10 @@ SOFTWARE.
     if (!photo || !photo.id.startsWith('cover_') || photo.fullCoverRequested) return;
     photo.fullCoverRequested = true;
     const original = new Image();
-    original.onload = () => { photo.canvas = original; };
+    original.onload = () => {
+      photo.coverSource = original;
+      photo.canvas = drawDedication(original);
+    };
     original.onerror = () => { photo.fullCoverRequested = false; };
     original.src = './covers/' + photo.id.slice(6) + '.png';
   }
@@ -3430,6 +3484,7 @@ SOFTWARE.
     const name = nameInput.value.trim();
     if (!name) { nameInput.value = ''; nameInput.reportValidity(); return; }
     document.body.dataset.recipient = name;
+    updateCoverNames();
     document.title = name + ' · 星光圣诞树';
     document.getElementById('recipientWish').textContent = '愿' + name + '岁岁平安';
     if (e.submitter.id === 'shareGift') {
@@ -4266,8 +4321,15 @@ SOFTWARE.
     photos.forEach((p, idx) => {
       const card = document.createElement('div');
       card.className = 'p-card';
-      const img = document.createElement('img');
-      img.src = p.dataUrl || p.canvas.toDataURL('image/jpeg', 0.7);
+      const img = document.createElement(p.coverSource ? 'canvas' : 'img');
+      if (p.coverSource) {
+        img.width = 160;
+        img.height = 200;
+        img.getContext('2d').drawImage(p.canvas, 0, 0, img.width, img.height);
+        img.setAttribute('aria-label', p.name + ' · 致 ' + document.body.dataset.recipient);
+      } else {
+        img.src = p.dataUrl || p.canvas.toDataURL('image/jpeg', 0.7);
+      }
       const nm = document.createElement('div');
       nm.className = 'p-name';
       nm.textContent = p.name;
